@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -33,6 +34,7 @@ const (
 	opSessionSync = "session-sync"
 	opSessionEnd  = "session-end"
 	opRun         = "run"
+	opSettings    = "settings"
 
 	noWindowVar = "ICEVAULT_NO_WINDOW" // 1: never use an open window, ask as without one
 	windowCall  = 15 * time.Minute     // a request waits for the vault to be read (key derivation), a write-back, other requests
@@ -137,6 +139,72 @@ func (e *Env) runViaWindow(cmd string, args []string) (rc int, ok bool) {
 	fmt.Fprint(e.Out, res.Out)
 	fmt.Fprint(e.Err, res.Err)
 	return res.RC, true
+}
+
+type settingsArgs struct {
+	All  bool   `json:"all"`
+	Site string `json:"site"`
+}
+
+// settingsViaWindow answers settings from the open window(s) of this vault. --env E: the window of E. --all: every open window answers for its own
+// environment only, and one line on stderr says so (no values). handled is false when no window applies: the caller unlocks as usual.
+func settingsViaWindow(e *Env, all bool, env, site string) (payload any, handled bool, err error) {
+	var links []*windowLink
+	if all {
+		links = e.windowsOfVault()
+	} else if l := e.windowFor(env); l != nil {
+		links = []*windowLink{l}
+	}
+	if len(links) == 0 {
+		return nil, false, nil
+	}
+	merged := map[string]any{}
+	var envs []string
+	for _, l := range links {
+		resp, cerr := l.call(opSettings, settingsArgs{all, site})
+		if werr := windowError(resp, cerr); werr != nil {
+			return nil, true, werr
+		}
+		var one any
+		if json.Unmarshal(resp.Data, &one) != nil {
+			return nil, true, fail("the unlock window answered something that is not understood")
+		}
+		if !all {
+			return one, true, nil
+		}
+		if m, ok := one.(map[string]any); ok {
+			for k, v := range m {
+				merged[k] = v
+			}
+		}
+		envs = append(envs, l.env)
+	}
+	sort.Strings(envs)
+	fmt.Fprintf(e.Err, "icevault: settings --all: an unlock window is open, so only %s answered\n", "'"+strings.Join(envs, "', '")+"'")
+	return merged, true, nil
+}
+
+// windowsOfVault is every live window of this vault.
+func (e *Env) windowsOfVault() []*windowLink {
+	if e.heldKey != nil || e.Getenv(noWindowVar) == "1" {
+		return nil
+	}
+	path, err := vaultPath(e)
+	if err != nil {
+		return nil
+	}
+	dir := holder.Dir(e.Getenv)
+	list, err := holder.List(dir)
+	if err != nil {
+		return nil
+	}
+	var out []*windowLink
+	for _, en := range list {
+		if !en.Stale && en.ID == holdID(path) {
+			out = append(out, &windowLink{dir, en.ID, en.Env})
+		}
+	}
+	return out
 }
 
 type sessionOpenArgs struct {
@@ -295,6 +363,12 @@ func (h *holdState) handle(req holder.Request, peer agentapi.Peer) holder.Respon
 			return holder.Refuse(holder.RefusedBad, "the request is not understood")
 		}
 		return h.sessionSync(e, &out, &errb, a, peer)
+	case opSettings:
+		var a settingsArgs
+		if json.Unmarshal(req.Args, &a) != nil {
+			return holder.Refuse(holder.RefusedBad, "the request is not understood")
+		}
+		return h.settings(e, a)
 	case opRun:
 		var a runArgs
 		if json.Unmarshal(req.Args, &a) != nil {
@@ -369,6 +443,31 @@ func (h *holdState) sessionSync(e *Env, out, errb *bytes.Buffer, a sessionSyncAr
 		return refuseErr(err)
 	}
 	return holder.Done(sessionSyncResult{out.String(), errb.String(), unknown})
+}
+
+// settings answers the settings of the window's environment: its pair with an optional site, or, for --all, {env: settings} of this environment only.
+func (h *holdState) settings(e *Env, a settingsArgs) holder.Response {
+	o, err := openModel(e, true)
+	if err != nil {
+		return refuseErr(err)
+	}
+	defer o.close()
+	if a.All {
+		all, err := o.plat.AllSettings(o.snap)
+		if err != nil {
+			return refuseErr(fail("%v", err))
+		}
+		only := map[string]map[string]string{}
+		if s, ok := all[h.env]; ok {
+			only[h.env] = s
+		}
+		return holder.Done(only)
+	}
+	m, err := settingsOf(e, o, false, h.env, a.Site)
+	if err != nil {
+		return refuseErr(err)
+	}
+	return holder.Done(m)
 }
 
 // run runs set, status or view of the window's environment, after the window has read its arguments itself.

@@ -426,32 +426,24 @@ func cmdSettings(args []string, e *Env) error {
 	if out == "" || (!all && env == "") {
 		return &parseErr{msg: "settings needs --out FILE (or -) and --all or --env E"}
 	}
-	o, err := openModel(e, true)
+	if !all {
+		if _, err := envContext(e, env); err != nil {
+			return err
+		}
+	}
+	payload, handled, err := settingsViaWindow(e, all, env, site)
 	if err != nil {
 		return err
 	}
-	defer o.close()
-	var payload any
-	if all {
-		m, err := o.plat.AllSettings(o.snap)
-		if err != nil {
-			return fail("%v", err)
-		}
-		payload = m
-	} else {
-		ec, err := envContext(e, env)
+	if !handled { // no window of the environment is open: unlock as always
+		o, err := openModel(e, true)
 		if err != nil {
 			return err
 		}
-		s, err := render.PickSite(o.snap, ec.name, site)
-		if err != nil {
-			return fail("%v", err)
+		defer o.close()
+		if payload, err = settingsOf(e, o, all, env, site); err != nil {
+			return err
 		}
-		m, err := o.plat.Settings(o.snap, ec.name, s)
-		if err != nil {
-			return fail("%v", err)
-		}
-		payload = m
 	}
 	if out == "-" {
 		return printJSON(e.Out, payload)
@@ -461,6 +453,30 @@ func cmdSettings(args []string, e *Env) error {
 		return err
 	}
 	return writeInto(out, 0o600, buf.Bytes())
+}
+
+// settingsOf is what settings prints: the settings of every environment, or of the pair (env, site).
+func settingsOf(e *Env, o *opened, all bool, env, site string) (any, error) {
+	if all {
+		m, err := o.plat.AllSettings(o.snap)
+		if err != nil {
+			return nil, fail("%v", err)
+		}
+		return m, nil
+	}
+	ec, err := envContext(e, env)
+	if err != nil {
+		return nil, err
+	}
+	s, err := render.PickSite(o.snap, ec.name, site)
+	if err != nil {
+		return nil, fail("%v", err)
+	}
+	m, err := o.plat.Settings(o.snap, ec.name, s)
+	if err != nil {
+		return nil, fail("%v", err)
+	}
+	return m, nil
 }
 
 // ---------------------------------------------------------------- the run-time session

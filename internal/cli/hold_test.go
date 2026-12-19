@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -390,5 +391,56 @@ func TestWindowStaysOpenWhileARunIsGoing(t *testing.T) {
 	case <-w.done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the window did not idle out after the run ended")
+	}
+}
+func TestWindowServesSettingsOfItsEnvironmentOnly(t *testing.T) {
+	h := goldenHarness(t)
+	h.env[noWindowVar] = "1"
+	allFile := filepath.Join(h.dir, "all-before.json")
+	if rc := h.run("settings", "--all", "--out", allFile); rc != 0 {
+		t.Fatal(h.errb.String())
+	}
+	var before map[string]map[string]string
+	b, _ := os.ReadFile(allFile)
+	if err := json.Unmarshal(b, &before); err != nil || len(before) < 2 {
+		t.Fatalf("want every environment without a window: %v %s", err, b)
+	}
+	delete(h.env, noWindowVar)
+	h.pw = []string{pw}
+	openWindowFor(t, h, "staging")
+	h.pw = nil
+	h.asked = 0
+	out := filepath.Join(h.dir, "all.json")
+	if rc := h.run("settings", "--all", "--out", out); rc != 0 {
+		t.Fatalf("rc=%d %s", rc, h.errb.String())
+	}
+	var got map[string]map[string]string
+	b, _ = os.ReadFile(out)
+	if err := json.Unmarshal(b, &got); err != nil || len(got) != 1 || got["staging"] == nil {
+		t.Fatalf("want staging only: %v %s", err, b)
+	}
+	if !strings.Contains(h.errb.String(), "an unlock window is open, so only 'staging' answered") || strings.Count(h.errb.String(), "\n") != 1 {
+		t.Fatalf("stderr: %q", h.errb.String())
+	}
+	for k, v := range got["staging"] {
+		if before["staging"][k] != v {
+			t.Fatalf("%s differs from the unlocked answer", k)
+		}
+	}
+	// the pair of the window's environment, to stdout
+	if rc := h.run("settings", "--env", "staging", "--out", "-"); rc != 0 || h.out.Len() == 0 {
+		t.Fatalf("rc=%d %s", rc, h.errb.String())
+	}
+	// another environment is not served: it asks (and there is no password here)
+	if rc := h.run("settings", "--env", "prod", "--out", "-"); rc != 1 || !strings.Contains(h.errb.String(), NeedsOwner) {
+		t.Fatalf("rc=%d %s", rc, h.errb.String())
+	}
+	if h.asked != 1 {
+		t.Fatalf("asked %d", h.asked)
+	}
+	// the window answers the pair of its own environment
+	l := &windowLink{h.env[holder.DirVar], holdID(h.env["ICEVAULT_VAULT"]), "staging"}
+	if resp, err := l.call(opSettings, settingsArgs{}); err != nil || !resp.OK {
+		t.Fatalf("%v %+v", err, resp)
 	}
 }
