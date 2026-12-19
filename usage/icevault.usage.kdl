@@ -49,6 +49,32 @@ cmd "agent" help=#"Ask the unlocked window to read the vault or to apply a batch
     complete type="none"
   }
 }
+cmd "unlock" help=#"Unlock once for a time: commands of one environment then run without asking"# {
+  flag "--env <env>" help=#"the environment"# {
+    arg "<env>" {
+      complete run=#"icevault project envs 2>/dev/null"#
+    }
+  }
+  flag "--for <time>" help=#"how long the window stays open (default 1h, at most 12h)"# {
+    arg "<time>" {
+      complete type="none"
+    }
+  }
+  flag "--idle <time>" help=#"close after this long without a request (default 30m)"# {
+    arg "<time>" {
+      complete type="none"
+    }
+  }
+  flag "--status" help=#"list the open windows"#
+}
+cmd "lock" help=#"Close an unlock window"# {
+  flag "--env <env>" help=#"the environment"# {
+    arg "<env>" {
+      complete run=#"icevault project envs 2>/dev/null"#
+    }
+  }
+  flag "--all" help=#"close every window of this user"#
+}
 cmd "where" help=#"Where the vault is (JSON); --remember saves the checkout"# {
   flag "--remember" help=#"save the project checkout for the window opened from Finder"#
 }

@@ -41,6 +41,8 @@ products:
 - A vault opened without the project only has the built-in kinds: connections of any other kind are shown as they are and cannot be edited (they can be deleted, and the agent API can read their values to move or copy them out); they are never dropped otherwise.
 - When a description starts to take a variable from a connection while an environment still holds it as its own value, `icevault env adopt-connections --env E` (and the banner on the environment screen of the window) moves it: the raw value goes into a connection of that kind that this environment already uses, else the one the description names, else a new one (a connection of another environment is never filled; a reference stays a reference; a sealed value, or a variable held in several places with different values, stays where it is), the product selects it and the own value is removed. A value the connection already holds differently stays where it is. `--dry-run` prints names only.
 
+A description may forbid the timed unlock window (`icevault unlock`, see below) for named environments with `unlock-window: {forbidden: [prod]}` (it needs `format: 4`).
+
 A description may name a script that `status` runs to report required values still to fill. It runs only after `icevault trust` has recorded the SHA-256 of the description and of the script for your user, and it runs again only while neither file has changed. The record covers that one script: it runs alone, from a private copy, with `sh`, `bash` or `python3 -I` and no shell; a file it sources or runs is not covered, so read the script before you trust it.
 
 ## Install
@@ -74,6 +76,10 @@ icevault status --env E                what is set, what is missing, what is sti
 icevault view --env E                  the variables of an environment (names only, never a value)
 icevault expiring [--days N]           the values that have expired or expire within N days (default 14): names and dates only
 icevault session run --env E -- CMD    run CMD with a private tree of the environment
+icevault unlock --env E [--for 3h] [--idle 30m]
+                                       unlock once for a time: commands of E then run without a prompt (see "The unlock window")
+icevault unlock --status               the open windows (environment, end; never a value)
+icevault lock --env E | --all          close a window
 icevault copies add|remove|list|now   backup copies of the vault on other volumes (now DIR: one copy into DIR at once)
 icevault ui                            the window (macOS)
 icevault agent OP [JSON]               ask the unlocked window to read the vault or to apply a batch of changes (see "The agent API"; JSON answer, never a secret value)
@@ -83,6 +89,17 @@ icevault help [COMMAND]                every command and flag
 Environment variables: `ICEVAULT_ROOT` (the checkout; otherwise the nearest folder above the working directory with `icevault-project.yaml`), `ICEVAULT_PROJECT` (another description file), `ICEVAULT_VAULT` (the vault file; `--vault PATH` wins), `ICEVAULT_KEYFILE`, `ICEVAULT_NO_VAULT=1`, `ICEVAULT_NO_TOUCHID=1`.
 
 Touch ID without a terminal: when another program starts a command that unlocks the vault (a script, an assistant), the password is never asked; with Touch ID on, a notification ("IceVault: Touch ID to unlock") names the command, the environment and whether the run writes back, under one line of the caller's own words when it sets `ICEVAULT_PURPOSE` and the touch is what lets that one run unlock the vault. No touch, no run. `ICEVAULT_NO_TOUCHID=1` switches this off with the rest of Touch ID.
+
+## The unlock window
+
+`icevault unlock --env E --for 3h` unlocks the vault **once** (Touch ID or the password) and stays running in that terminal. Until it ends, `session run` (also `--read-only`, with its write-back), `set`, `status` and `view` of **that one environment** find the window and run without a prompt; without a window, or for another environment, they ask as always. `unlock --status` lists the open windows (environment, end time, idle end; never a value); `icevault lock --env E` (or `--all`), Ctrl+C or SIGTERM closes one.
+
+- **Ends:** at `--for` (default 1h, at most 12h, a hard end), after `--idle` without a request (default 30m; it does not run while a `session run` of the window is going, its process lives), on `lock`, on SIGINT/SIGTERM. The key is kept in the memory of the window process only and wiped when it ends; the process gives itself no core dump.
+- **How to run it:** in a terminal of your own, as is (it prints the end time and one line per request: the operation and the environment, never an argument or a value). With Touch ID on it needs no terminal for the unlock, so `nohup icevault unlock --env staging --for 3h >/dev/null 2>&1 &` works too (the notification names the command, the environment and the window length); with a password the unlock must be typed in a foreground terminal.
+- **What it serves:** the window opens the vault itself for each request and hands back only what the command needs for E: the files and the settings of a session (the settings file holds E only), and the write-back of its tree; or the output of `set`, `status` or `view`. It never hands out the master password or the key, and serves nothing else (`export`, `settings`, `external`, `view --item`, `set --scope shared` and every other environment are refused). A write-back is refused when the vault file changed after the run began (as a save over a changed file always is); the tree is then kept and `icevault recover` writes it.
+- **Production never gets a window.** A description names the environments that are refused one: `unlock-window: {forbidden: [prod]}` (format 4). Without the key the names `prod` and `production` are refused; a list, even an empty one, replaces that default. The refusal comes before the unlock is asked for.
+- **What it does not protect against:** while a window is open, **any process of the same user** can use it for E (the socket is in a folder of mode 0700, a connection of another user is dropped before a byte is read, but a process of yours is you). The environment scope stops mistakes and keeps one environment's secrets out of reach of the window's clients; it is not a boundary against a hostile process of your user, which could ask the window for E's files as a command can. A window keeps nothing on disk: the socket, which is removed when it ends.
+- `ICEVAULT_NO_WINDOW=1` makes a command ignore an open window. `ICEVAULT_HOLD_DIR` replaces the folder of the sockets (default: `$XDG_RUNTIME_DIR/icevault`, else the user's cache folder).
 
 ## The agent API
 

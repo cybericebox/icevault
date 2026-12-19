@@ -78,6 +78,10 @@ func TestRefusalsAndAnswersComeBeforeThePasswordPrompt(t *testing.T) {
 		{"set: scope of another environment", []string{"set", "--env", "prod", "--scope", "env/staging/general", "A=1"}, 1, "is not in the environment prod"},
 		{"set: a reference", []string{"set", "--env", "prod", "A=${{x}}"}, 1, "holds a reference"},
 		{"guard: a folder that is not one of the rule", []string{"guard", "release", "--dir", filepath.Join(h.dir, "elsewhere")}, 1, "is not a folder of release keys"},
+		{"unlock: no --env", []string{"unlock"}, 2, "unlock needs --env"},
+		{"unlock: production", []string{"unlock", "--env", "prod"}, 1, "marks it as production"},
+		{"unlock: too long", []string{"unlock", "--env", "staging", "--for", "13h"}, 2, "at most"},
+		{"lock: nothing named", []string{"lock"}, 2, "lock needs --env E or --all"},
 		{"touchid enable: not here", []string{"touchid", "enable"}, 1, "not available"},
 	}
 	for _, c := range cases {

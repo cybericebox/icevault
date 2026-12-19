@@ -105,7 +105,7 @@ func TestDeclaredKindsNeedFormat3(t *testing.T) {
 		t.Fatal(err)
 	}
 	// an older tool reads format 2 only and refuses format 3 by its number
-	if Format != 3 || MinFormat != 2 {
+	if Format != 4 || MinFormat != 2 {
 		t.Fatal(Format, MinFormat)
 	}
 }

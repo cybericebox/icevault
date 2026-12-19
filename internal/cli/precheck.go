@@ -1,9 +1,13 @@
 package cli
 
 import (
+	"flag"
+	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	"github.com/cybericebox/icevault/internal/holder"
 	"github.com/cybericebox/icevault/internal/model"
 )
 
@@ -97,4 +101,66 @@ func checkExport(e *Env, v map[string]string) (int, bool, error) {
 		return 1, true, fail("%s is not empty", v["to"])
 	}
 	return 0, false, nil
+}
+
+// The timed unlock window: what the arguments, the project description and the window folder refuse is settled before the password is asked.
+const (
+	windowForDefault  = time.Hour
+	windowIdleDefault = 30 * time.Minute
+)
+
+func checkUnlock(e *Env, args []string) (string, time.Duration, time.Duration, error) {
+	var env, forS, idleS string
+	var status bool
+	if _, err := parse("unlock", args, e, 0, func(fs *flag.FlagSet) {
+		fs.StringVar(&env, "env", "", "")
+		fs.StringVar(&forS, "for", windowForDefault.String(), "")
+		fs.StringVar(&idleS, "idle", windowIdleDefault.String(), "")
+		fs.BoolVar(&status, "status", false, "")
+	}); err != nil {
+		return "", 0, 0, err
+	}
+	if status {
+		return "", 0, 0, nil
+	}
+	if env == "" {
+		return "", 0, 0, &parseErr{msg: "unlock needs --env E (or --status)"}
+	}
+	forD, err := time.ParseDuration(forS)
+	if err != nil || forD <= 0 {
+		return "", 0, 0, &parseErr{msg: fmt.Sprintf("unlock: --for %q is not a time such as 3h or 90m", clipKey(forS))}
+	}
+	if forD > holder.MaxFor {
+		return "", 0, 0, &parseErr{msg: fmt.Sprintf("unlock: --for is at most %s", holder.MaxFor)}
+	}
+	idleD, err := time.ParseDuration(idleS)
+	if err != nil || idleD <= 0 {
+		return "", 0, 0, &parseErr{msg: fmt.Sprintf("unlock: --idle %q is not a time such as 30m", clipKey(idleS))}
+	}
+	idleD = min(idleD, forD)
+	if _, err := envContext(e, env); err != nil {
+		return "", 0, 0, err
+	}
+	d, err := e.description()
+	if err != nil {
+		return "", 0, 0, err
+	}
+	if d.WindowForbidden(env) {
+		return "", 0, 0, fail("no unlock window for '%s': the project marks it as production (unlock-window: forbidden in the project description); it is unlocked for each command", env)
+	}
+	path, err := vaultPath(e)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	if err := requireVault(path); err != nil {
+		return "", 0, 0, err
+	}
+	dir := holder.Dir(e.Getenv)
+	if dir == "" {
+		return "", 0, 0, fail("no folder for the unlock window of this user is known (set %s)", holder.DirVar)
+	}
+	if in, err := holder.InfoOf(dir, holdID(path), env); err == nil {
+		return "", 0, 0, fail("a window for '%s' is open already (until %s): icevault lock --env %s ends it", env, in.Ends.Local().Format("15:04:05"), env)
+	}
+	return env, forD, idleD, nil
 }
