@@ -331,6 +331,7 @@ func (h *holdState) takeLease(pid int, site string) (lease, bool) {
 // envFor is the environment the window runs a request in: the window's own, with its key, buffers for the output and no way to ask for anything.
 func (h *holdState) envFor(out, errb *bytes.Buffer) *Env {
 	c := *h.base
+	c.desc, c.descErr = nil, nil // the project description is read again for every request, as a fresh command reads it: an edit of the file is seen at once
 	c.Out, c.Err = out, errb
 	c.heldKey = h.key
 	c.Ask = func(string) ([]byte, error) { return nil, errExit{NeedsOwner} }
