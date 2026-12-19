@@ -1,10 +1,8 @@
 IceVault {{VERSION}}
 
-## Changes since v0.10.0
+## Changes since v0.11.0
 
 <!-- The changes of THIS release only, against the release before it. Fill in before the tag; reset to "Changes since <new tag>" after it. -->
-
-- `icevault unlock --env E --for 3h`: one unlock opens a timed window for one environment; `session run`, `set`, `status` and `view` of it then run without a prompt. `icevault lock` and `unlock --status` close and list windows. A description can forbid windows for named environments (`unlock-window: forbidden`, format 4); `prod` and `production` are refused by default.
 
 ## What is here
 
