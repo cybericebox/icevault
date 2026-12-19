@@ -444,3 +444,30 @@ func TestWindowServesSettingsOfItsEnvironmentOnly(t *testing.T) {
 		t.Fatalf("%v %+v", err, resp)
 	}
 }
+func TestWindowSeesAChangedProjectDescription(t *testing.T) {
+	h := goldenHarness(t)
+	h.pw = []string{pw}
+	openWindowFor(t, h, "staging")
+	h.pw = nil
+	h.asked = 0
+	// a key the description does not know is refused ...
+	if rc := h.run("set", "--env", "staging", "ADDED_LATER=1"); rc != 1 || !strings.Contains(h.errb.String(), "not in the vault and not in the project description") {
+		t.Fatalf("rc=%d %s", rc, h.errb.String())
+	}
+	// ... the description gains it while the window is open: the next request sees it, with no restart
+	f := filepath.Join(h.root, "icevault-project.yaml")
+	b, _ := os.ReadFile(f)
+	s := strings.Replace(string(b), "  variables:\n    - name: NOTES_LABEL\n", "  variables:\n    - name: ADDED_LATER\n    - name: NOTES_LABEL\n", 1)
+	if s == string(b) {
+		t.Fatal("the example changed: edit the test")
+	}
+	if err := os.WriteFile(f, []byte(s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if rc := h.run("set", "--env", "staging", "ADDED_LATER=1"); rc != 0 || !strings.Contains(h.out.String(), "ADDED_LATER: (new) -> 1") {
+		t.Fatalf("rc=%d %s %s", rc, h.out.String(), h.errb.String())
+	}
+	if h.asked != 0 {
+		t.Fatalf("a prompt came up %d times", h.asked)
+	}
+}
