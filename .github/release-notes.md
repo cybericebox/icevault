@@ -4,6 +4,8 @@ IceVault {{VERSION}}
 
 <!-- The changes of THIS release only, against the release before it. Fill in before the tag; reset to "Changes since <new tag>" after it. -->
 
+- The window shows the product name, IceVault, at the top of the sidebar (it said "Settings").
+
 ## What is here
 
 - `IceVault-{{VERSION}}-macos.dmg`: **the recommended way on macOS**. Open it and drag IceVault to Applications. One application for Apple silicon and Intel (the settings window, with the `icevault` command inside it).

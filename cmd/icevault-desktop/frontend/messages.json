@@ -1,6 +1,6 @@
 {
  "en": {
-  "app.title": "Settings",
+  "app.title": "IceVault",
   "side.vault": "Vault",
   "side.label": "Sections and items",
   "side.item": "Item",
@@ -1149,7 +1149,7 @@
   "m.adopt.sealed": "Stay as they are, sealed (a sealed value never moves): {list}"
  },
  "uk": {
-  "app.title": "Налаштування",
+  "app.title": "IceVault",
   "side.vault": "Сховище",
   "side.label": "Розділи й елементи",
   "side.item": "Елемент",
@@ -2298,7 +2298,7 @@
   "m.adopt.sealed": "Лишаються як є, запечатані (запечатане значення не переноситься): {list}"
  },
  "ru": {
-  "app.title": "Настройки",
+  "app.title": "IceVault",
   "side.vault": "Хранилище",
   "side.label": "Разделы и элементы",
   "side.item": "Элемент",
