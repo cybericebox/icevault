@@ -225,6 +225,7 @@ func runSummary(args []string) string {
 	}
 	var env, site string
 	var readOnly, all bool
+	var window string
 	for i := 0; i < len(rest); i++ {
 		a := rest[i]
 		if a == "--" {
@@ -250,6 +251,8 @@ func runSummary(args []string) string {
 			readOnly = true
 		case "all":
 			all = true
+		case "for":
+			window = next()
 		}
 	}
 	out := strings.Join(words, " ")
@@ -260,6 +263,9 @@ func runSummary(args []string) string {
 		out += " · " + env
 	case all:
 		out += " · all environments"
+	}
+	if words[0] == "unlock" && window != "" {
+		out += " · window " + window
 	}
 	if words[0] == "session" {
 		if readOnly {

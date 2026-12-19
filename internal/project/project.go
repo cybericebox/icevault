@@ -18,9 +18,9 @@ import (
 )
 
 // Format is the newest version of the description format this tool reads; MinFormat is the oldest. Format 3 adds connection-kinds (a
-// description that declares kinds says format: 3, so an older tool refuses it by the format number).
+// description that declares kinds says format: 3, so an older tool refuses it by the format number). Format 4 adds unlock-window.
 const (
-	Format    = 3
+	Format    = 4
 	MinFormat = 2
 )
 
@@ -292,6 +292,43 @@ type RequiredCheck struct {
 // Interpreters are the programs a required-check script may run with.
 var Interpreters = []string{"sh", "bash", "python3"}
 
+// UnlockWindow is the project's rule for the timed unlock window (`icevault unlock`): one unlock, then commands for one environment run without
+// asking again until the time is over.
+type UnlockWindow struct {
+	// Forbidden names the environments that never get a window (production). Left out, the environments named in DefaultForbidden are refused; a
+	// list, even an empty one, replaces that default: `forbidden: []` allows a window for every environment.
+	Forbidden []string `yaml:"forbidden,omitempty"`
+	// forbiddenSet is true when the file has the key (an empty list is still a decision).
+	forbiddenSet bool
+}
+
+// UnmarshalYAML reads the mapping and remembers whether `forbidden` was given at all.
+func (u *UnlockWindow) UnmarshalYAML(n *yaml.Node) error {
+	var raw struct {
+		Forbidden *[]string `yaml:"forbidden"`
+	}
+	if err := n.Decode(&raw); err != nil {
+		return err
+	}
+	if raw.Forbidden != nil {
+		u.Forbidden, u.forbiddenSet = append([]string{}, *raw.Forbidden...), true
+	}
+	return nil
+}
+
+// DefaultForbidden are the environment names refused a window when the description does not decide: the usual names of production.
+var DefaultForbidden = []string{"prod", "production"}
+
+// WindowForbidden says whether the environment never gets a timed unlock window: it is on the description's list, or, when the description has no
+// list, it has a usual name of production.
+func (d *Description) WindowForbidden(env string) bool {
+	list := DefaultForbidden
+	if d.UnlockWindow.forbiddenSet {
+		list = d.UnlockWindow.Forbidden
+	}
+	return contains(list, env)
+}
+
 // Description is a project description file.
 type Description struct {
 	Format     int        `yaml:"format"`
@@ -318,6 +355,8 @@ type Description struct {
 	Derived          []Derived       `yaml:"derived,omitempty"`
 	// RetiredFiles are files the project no longer reads: the migration drops what only they hold.
 	RetiredFiles []string `yaml:"retired-files,omitempty"`
+	// UnlockWindow says which environments never get a timed unlock window (icevault unlock).
+	UnlockWindow UnlockWindow `yaml:"unlock-window,omitempty"`
 
 	Path string `yaml:"-"`
 
@@ -378,6 +417,8 @@ func (e *Errors) Error() string {
 var (
 	nameRE    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,99}$`)
 	productRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	// windowEnvRE is the form of an environment name (as the commands take it).
+	windowEnvRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,19}$`)
 )
 
 func validFile(f string) bool {
@@ -393,6 +434,14 @@ func (d *Description) Validate() []string {
 	}
 	if len(d.ConnectionKinds) > 0 && d.Format < 3 {
 		add("connection-kinds needs format 3 (IceVault 0.8 or newer)")
+	}
+	if d.UnlockWindow.forbiddenSet && d.Format < 4 {
+		add("unlock-window needs format 4")
+	}
+	for _, name := range d.UnlockWindow.Forbidden {
+		if !windowEnvRE.MatchString(name) {
+			add("unlock-window: forbidden: %q is not an environment name (lower case letters, digits and dashes)", name)
+		}
 	}
 	kindSet := d.validateKinds(add)
 	if strings.TrimSpace(d.Name) == "" {

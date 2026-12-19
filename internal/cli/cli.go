@@ -34,6 +34,9 @@ func runModel(cmd string, args []string, e *Env) int {
 			return rc
 		}
 	}
+	if rc, ok := e.runViaWindow(cmd, args); ok {
+		return rc
+	}
 	var v *vault.Vault
 	if m.NeedsUnlock(cmd, args) {
 		path, err := vaultPath(e)
@@ -118,6 +121,8 @@ type Env struct {
 	StartWindow func(path string, argv, env []string) error
 	// Rand is the source of randomness of generated passphrases (nil: crypto/rand; tests give a fixed one).
 	Rand io.Reader
+	// heldKey is set only inside an unlock window: the key of the open window, with which unlock reads the vault again without asking.
+	heldKey *vault.Key
 }
 
 // DefaultEnv is the real process environment.
@@ -264,6 +269,10 @@ func runCommand(cmd string, rest []string, e *Env) int {
 		err = cmdUI(rest, e)
 	case "agent":
 		err = cmdAgent(rest, e)
+	case "unlock":
+		err = cmdUnlock(rest, e)
+	case "lock":
+		err = cmdLock(rest, e)
 	default:
 		fmt.Fprintf(e.Err, "icevault: unknown command %q\n", cmd)
 		usage(e.Err)
@@ -337,6 +346,13 @@ func vaultPath(e *Env) (string, error) {
 func unlock(path string, e *Env) (*vault.Vault, error) {
 	if err := requireVault(path); err != nil {
 		return nil, err
+	}
+	if e.heldKey != nil { // inside an unlock window: the owner unlocked once, for this
+		v, err := vault.Reopen(path, e.heldKey)
+		if err != nil {
+			return nil, fail("%v", err)
+		}
+		return v, nil
 	}
 	var v *vault.Vault
 	if e.touchIDEnabled(path) {

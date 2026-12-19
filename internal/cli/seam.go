@@ -120,6 +120,11 @@ func openModel(e *Env, _ bool) (*opened, error) {
 	if err != nil {
 		return nil, err
 	}
+	return openModelOn(e, path, plat, v)
+}
+
+// openModelOn is openModel for a vault that is open already (the unlock window checks the environment with it before it keeps the key).
+func openModelOn(e *Env, path string, plat *render.Project, v *vault.Vault) (*opened, error) {
 	if !vmodel.IsModel(v) {
 		v.Close()
 		return nil, errOldLayout(v)
@@ -572,6 +577,11 @@ func wipe(b []byte) {
 
 // openSession starts a session on an unlocked vault.
 func openSession(e *Env, o *opened, env, site, base string) (*session, error) {
+	return openSessionWith(e, env, site, base, func() (*sessionPayload, error) { return buildPayload(o, env, site, false) })
+}
+
+// openSessionWith is openSession with the rendered session coming from load (the vault of this process, or an unlock window).
+func openSessionWith(e *Env, env, site, base string, load func() (*sessionPayload, error)) (*session, error) {
 	s := &session{Env: env, Site: site, Path: sessionDir(e, base, env, site), Manifest: map[string]string{}, ExtraEnv: map[string]string{}, base: base}
 	ec, err := envContext(e, env)
 	if err != nil {
@@ -589,12 +599,16 @@ func openSession(e *Env, o *opened, env, site, base string) (*session, error) {
 		_ = os.RemoveAll(s.Path)
 		return nil, err
 	}
-	return s.fill(e, o)
+	return s.fill(e, load)
 }
 
 // openReadOnlySession renders the files of an environment into a directory of its own (unique name, mode 0700), so it never meets a running session or
 // another read-only one. It is never written back.
 func openReadOnlySession(e *Env, o *opened, env, site, base string) (*session, error) {
+	return openReadOnlySessionWith(e, env, site, base, func() (*sessionPayload, error) { return buildPayload(o, env, site, false) })
+}
+
+func openReadOnlySessionWith(e *Env, env, site, base string, load func() (*sessionPayload, error)) (*session, error) {
 	s := &session{Env: env, Site: site, Manifest: map[string]string{}, ExtraEnv: map[string]string{}, base: base, readOnly: true}
 	ec, err := envContext(e, env)
 	if err != nil {
@@ -615,11 +629,68 @@ func openReadOnlySession(e *Env, o *opened, env, site, base string) (*session, e
 	}
 	s.Path = dir
 	_ = os.Chmod(s.Path, 0o700)
-	return s.fill(e, o)
+	return s.fill(e, load)
 }
 
-// fill renders the session's files into its directory and prepares the variables. On a failure it removes everything it made.
-func (s *session) fill(e *Env, o *opened) (*session, error) {
+// treeFile is one file of a session's tree.
+type treeFile struct {
+	Rel  string `json:"rel"`
+	Mode uint32 `json:"mode"`
+	Data []byte `json:"data"`
+}
+
+// sessionPayload is everything the vault gives a session: what the run needs to make its tree. It is made by the process that holds the vault (this one, or
+// an unlock window) and written out by the process that runs the command.
+type sessionPayload struct {
+	Site       string                   `json:"site"` // the site the session is for ("" when it has none)
+	Files      []treeFile               `json:"files"`
+	Settings   []byte                   `json:"settings"` // the document of settings.json
+	StateToken string                   `json:"state_token,omitempty"`
+	Persist    []string                 `json:"persist,omitempty"`
+	Vars       project.SessionVariables `json:"vars"`
+	Warnings   string                   `json:"warnings,omitempty"` // what the vault said on stderr (expired values)
+}
+
+// buildPayload renders the tree and the settings of a session of (env, site) from an unlocked vault. onlyEnv: the settings of other environments are
+// left out (an unlock window serves one environment).
+func buildPayload(o *opened, env, site string, onlyEnv bool) (*sessionPayload, error) {
+	if err := render.CheckLinks(o.snap, env); err != nil {
+		return nil, fail("%v", err)
+	}
+	files, err := o.plat.Render(o.snap, env, site, false)
+	if err != nil {
+		return nil, fail("%v", err)
+	}
+	p := &sessionPayload{Site: site, Persist: o.plat.D.Session.Persist, Vars: o.plat.D.SessionVars(), StateToken: o.stateToken(env)}
+	for _, f := range files {
+		p.Files = append(p.Files, treeFile{Rel: f.Rel, Mode: uint32(f.Mode), Data: f.Data})
+	}
+	all, err := o.plat.AllSettings(o.snap)
+	if err != nil {
+		return nil, fail("%v", err)
+	}
+	if onlyEnv {
+		all = map[string]map[string]string{env: all[env]}
+		if all[env] == nil {
+			all = map[string]map[string]string{}
+		}
+	}
+	pair := map[string]string{}
+	if site != "" {
+		if pair, err = o.plat.Settings(o.snap, env, site); err != nil {
+			return nil, fail("%v", err)
+		}
+	}
+	siteType := ""
+	if site != "" {
+		siteType = o.siteKind(env)
+	}
+	p.Settings, _ = json.Marshal(map[string]any{"all": all, "pair": pair, "site": site, "site_type": siteType})
+	return p, nil
+}
+
+// fill makes the session's files in its directory from what load gives and prepares the variables. On a failure it removes everything it made.
+func (s *session) fill(e *Env, load func() (*sessionPayload, error)) (*session, error) {
 	env, site, base := s.Env, s.Site, s.base
 	fail1 := func(err error) (*session, error) {
 		_ = os.RemoveAll(s.Path)
@@ -627,14 +698,11 @@ func (s *session) fill(e *Env, o *opened) (*session, error) {
 		s.dropTF()
 		return nil, err
 	}
-	if err := render.CheckLinks(o.snap, env); err != nil {
-		return fail1(fail("%v", err))
-	}
-	files, err := o.plat.Render(o.snap, env, site, false)
+	p, err := load()
 	if err != nil {
-		return fail1(fail("%v", err))
+		return fail1(err)
 	}
-	for _, f := range files {
+	for _, f := range p.Files {
 		if err := writeInto(filepath.Join(s.Path, filepath.FromSlash(f.Rel)), os.FileMode(f.Mode), f.Data); err != nil {
 			return fail1(err)
 		}
@@ -651,27 +719,12 @@ func (s *session) fill(e *Env, o *opened) (*session, error) {
 	if err := writeOwner(dir); err != nil { // another run's clean-up leaves the directory of a live run alone
 		return fail1(err)
 	}
-	all, err := o.plat.AllSettings(o.snap)
-	if err != nil {
-		return fail1(fail("%v", err))
-	}
-	pair := map[string]string{}
-	if site != "" {
-		if pair, err = o.plat.Settings(o.snap, env, site); err != nil {
-			return fail1(fail("%v", err))
-		}
-	}
-	siteType := ""
-	if site != "" {
-		siteType = o.siteKind(env)
-	}
-	doc, _ := json.Marshal(map[string]any{"all": all, "pair": pair, "site": site, "site_type": siteType})
 	settingsFile := filepath.Join(dir, "settings.json")
-	if err := writeInto(settingsFile, 0o600, doc); err != nil {
+	if err := writeInto(settingsFile, 0o600, p.Settings); err != nil {
 		return fail1(err)
 	}
-	if token := o.stateToken(env); token != "" {
-		path, err := writeCredentials(dir, token)
+	if p.StateToken != "" {
+		path, err := writeCredentials(dir, p.StateToken)
 		if err != nil {
 			return fail1(err)
 		}
@@ -680,7 +733,7 @@ func (s *session) fill(e *Env, o *opened) (*session, error) {
 		}
 		s.TFConfig = path
 	}
-	for _, rel := range o.plat.D.Session.Persist {
+	for _, rel := range p.Persist {
 		real := filepath.Join(s.Real, filepath.FromSlash(rel))
 		if err := os.MkdirAll(real, 0o700); err != nil {
 			return fail1(err)
@@ -693,7 +746,7 @@ func (s *session) fill(e *Env, o *opened) (*session, error) {
 			return fail1(err)
 		}
 	}
-	sv := o.plat.D.SessionVars()
+	sv := p.Vars
 	s.ExtraEnv = map[string]string{sv.Marker: "1", sv.Environment: env, sv.Tree: s.Path, sv.SettingsFile: settingsFile}
 	if s.readOnly {
 		s.ExtraEnv[sv.ReadOnly] = "1"
@@ -719,13 +772,18 @@ func (s *session) dropTF() {
 // closeSession ends a session: drop the token file, write what the run made back into the vault, remove the tree. On a failed write-back
 // the tree is kept: it may hold the only copy of what the run made.
 func closeSession(e *Env, o *opened, s *session) error {
+	return closeSessionWith(e, s, func(s *session) ([]string, error) { return syncBack(e, o, s) })
+}
+
+// closeSessionWith is closeSession with the write-back done by sync (this process's vault, or an unlock window).
+func closeSessionWith(e *Env, s *session, sync func(s *session) ([]string, error)) error {
 	if s.readOnly {
 		return closeReadOnly(e, s)
 	}
 	s.dropTF()
 	defer removeOwner(s.Path) // the run is over: the kept tree of a failed write-back is a leftover for recover
 	cleanStaleTF(e, s.base)   // the open of another process left its token directory: only real directories of this user are removed
-	unknown, err := syncBack(e, o, s)
+	unknown, err := sync(s)
 	if err != nil {
 		fmt.Fprintf(e.Err, "icevault: the run's files could NOT be written to the vault (%v); they are kept in %s; `icevault recover --env %s%s` repeats the write\n", err, s.Path, s.Env, s.siteArg())
 		return errExit{"the session tree is kept: " + s.Path}
@@ -809,6 +867,9 @@ func cmdSession(args []string, e *Env) error {
 	ec, err := envContext(e, env)
 	if err != nil {
 		return err
+	}
+	if link := e.windowFor(ec.name); link != nil { // an open unlock window of this environment: no prompt
+		return sessionViaWindow(e, link, ec, site, base, readOnly, child)
 	}
 	o, err := openModel(e, false)
 	if err != nil {
