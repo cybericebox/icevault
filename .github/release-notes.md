@@ -5,6 +5,7 @@ IceVault {{VERSION}}
 <!-- The changes of THIS release only, against the release before it. Fill in before the tag; reset to "Changes since <new tag>" after it. -->
 
 - An open unlock window now serves `settings` too: `settings --env E` for its environment, and `settings --all` answers only the window's environment (one line on stderr says so); without a window nothing changes.
+- The window shows the product name, IceVault, at the top of the sidebar (it said "Settings").
 
 ## What is here
 
