@@ -1,10 +1,8 @@
 IceVault {{VERSION}}
 
-## Changes since v0.11.1
+## Changes since v0.11.2
 
 <!-- The changes of THIS release only, against the release before it. Fill in before the tag; reset to "Changes since <new tag>" after it. -->
-
-- An open unlock window reads the project description again for every request, so `set`, `session run` and the other commands see an edited `icevault-project.yaml` without restarting the window.
 
 ## What is here
 
