@@ -229,6 +229,15 @@ func TestNoBoundMethodReturnsAnErrorText(t *testing.T) {
 		b.o.CLI = failCLI{err: e}
 		assertCoded(t, "CLIInstall", b.CLIInstall(false))
 		covered["CLIInstall"] = true
+		fw := newFakeWindows()
+		fw.listErr, fw.checkErr = e, e
+		b.o.Windows = fw
+		assertCoded(t, "WindowStatus", b.WindowStatus([]string{"test"}))
+		covered["WindowStatus"] = true
+		assertCoded(t, "WindowOpen", b.WindowOpen("test", 60, 30))
+		covered["WindowOpen"] = true
+		assertCoded(t, "WindowClose", b.WindowClose("test"))
+		covered["WindowClose"] = true
 		assertCoded(t, "ChooseProject without a picker", b.ChooseProject("t"))
 		b.o.PickDescription = func(string) (string, error) { return "/p/icevault-project.yaml", nil }
 		assertCoded(t, "ChooseProject", b.ChooseProject("t"))

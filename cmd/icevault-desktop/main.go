@@ -26,6 +26,7 @@ import (
 
 	"github.com/cybericebox/icevault/internal/agentapi"
 	"github.com/cybericebox/icevault/internal/appbundle"
+	"github.com/cybericebox/icevault/internal/cli"
 	"github.com/cybericebox/icevault/internal/cliinstall"
 	"github.com/cybericebox/icevault/internal/desktop"
 	"github.com/cybericebox/icevault/internal/update"
@@ -159,7 +160,7 @@ func main() {
 	if !*demo { // the demo must not take the socket of a real window
 		agentDir = agentapi.Dir(os.Getenv)
 	}
-	app := desktop.New(desktop.Options{AgentDir: agentDir, Vaults: vaults, Vault: first, Pick: pick, PickSave: pickSave, Maker: makerFor(vaults), PickDescription: pickDescription, Focus: *focus, Clipboard: clip, CLI: cliInst,
+	app := desktop.New(desktop.Options{AgentDir: agentDir, Vaults: vaults, Vault: first, Pick: pick, PickSave: pickSave, Maker: makerFor(vaults), PickDescription: pickDescription, Focus: *focus, Clipboard: clip, CLI: cliInst, Windows: windowService{base: cli.NewWindowEnv(), holdDir: demoHoldDir(*demo)},
 		Update: updater, OpenURL: func(url string) {
 			if ctx != nil {
 				runtime.BrowserOpenURL(ctx, url)

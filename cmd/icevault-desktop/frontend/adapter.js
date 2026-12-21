@@ -50,6 +50,9 @@
       case "agent-pending": return app.AgentPending();
       case "agent-decide": return app.AgentDecide(String(b.id || ""), !!b.allow);
       case "agent-journal": return app.AgentJournal();
+      case "window-status": return app.WindowStatus(Array.isArray(b.envs) ? b.envs.map(String) : []);
+      case "window-open": return app.WindowOpen(String(b.env || ""), Number(b.minutes) || 0, Number(b.idle) || 0);
+      case "window-close": return app.WindowClose(String(b.env || ""));
       case "update": return app.UpdateStatus();
       case "update-check": return app.UpdateCheck();
       case "update-fetch": return app.UpdateFetch();
