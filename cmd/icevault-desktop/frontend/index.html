@@ -1805,7 +1805,7 @@ async function openWindowPanel() {
   panel.open(t("win.title")); const box = panel.box;
   box.append(el("div", "note", t("win.intro")));
   const warn = el("div", "note warn"); warn.append(icon("warn"), document.createTextNode(t("win.warn"))); box.append(warn);
-  const envs = envNames(), err = el("div", "err"), listBox = el("div", ""), actions = el("div", "actions"); err.setAttribute("role", "alert");
+  const envs = (nav && nav.envs ? nav.envs.map((e) => e.name) : envNames()), err = el("div", "err"), listBox = el("div", ""), actions = el("div", "actions"); err.setAttribute("role", "alert");
   const showErr = (text) => { err.textContent = ""; if (text) err.append(icon("alert"), document.createTextNode(text)); };
   const selLab = el("label", "", t("win.env")); selLab.htmlFor = "win-env"; const sel = el("select", "input"); sel.id = "win-env";
   const hoursLab = el("label", "", t("win.for")); hoursLab.htmlFor = "win-for"; const hours = el("select", "input"); hours.id = "win-for";
@@ -1838,7 +1838,7 @@ async function openWindowPanel() {
     showErr(""); const done = busy(go, t("win.opening")); const r = await api("/api/window-open", { env: sel.value, minutes: Number(hours.value), idle: idleMin });
     done(); if (r.status === 200) { apply(r.data); return; } showErr(srv(r.data));
   });
-  box.append(selLab, sel, hoursLab, hours, idleNote, err, actions, el("div", "note", t("win.ends_with_app")), listBox);
+  box.append(selLab, sel, hoursLab, hours, idleNote, el("div", "note", t("win.ends_with_app")), err, actions, listBox);
   const r = await api("/api/window-status", { envs }); if (r.status === 200) apply(r.data); else showErr(srv(r.data));
   // the list is refreshed while the panel is open: windows end by themselves
   const tick = setInterval(async () => { if (!panel.isOpen) { clearInterval(tick); return; } const x = await api("/api/window-status", { envs }); if (x.status === 200) renderList(x.data.windows || []); }, 5000);
