@@ -223,6 +223,8 @@ type Config struct {
 	Now func() time.Time
 	// Peer reads the user of a connection (default agentapi.PeerOf; tests replace it).
 	Peer func(net.Conn) (agentapi.Peer, error)
+	// Ready, when set, is called once the window listens (a caller that serves it in the background waits for it).
+	Ready func()
 }
 
 // Serve listens until the time is over, the idle limit passes, a client asks for the lock, or stop is closed. It returns why it ended.
@@ -267,6 +269,9 @@ func Serve(cfg Config, stop <-chan struct{}) (string, error) {
 		_ = ln.Close()
 		_ = os.Remove(path)
 		return "", err
+	}
+	if cfg.Ready != nil {
+		cfg.Ready()
 	}
 	start := cfg.Now()
 	ends := start.Add(cfg.For)

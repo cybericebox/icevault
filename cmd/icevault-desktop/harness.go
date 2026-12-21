@@ -264,7 +264,7 @@ func main() {
 	if *updMode != "" {
 		upd = newHarnessUpdater(*updMode)
 	}
-	app := desktop.New(desktop.Options{Vaults: vaults, Vault: first, Clipboard: &memClipboard{}, Idle: *idle, PickDescription: pickDescription, PickSave: pickSave,
+	app := desktop.New(desktop.Options{Windows: windowService{base: env, holdDir: demoHoldDir(true)}, Vaults: vaults, Vault: first, Clipboard: &memClipboard{}, Idle: *idle, PickDescription: pickDescription, PickSave: pickSave,
 		// the stand-in of the folder dialog: the project checkout of the harness
 		Pick: func(kind, _ string) (string, error) {
 			if kind == "folder" {

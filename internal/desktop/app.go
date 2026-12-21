@@ -80,6 +80,8 @@ type Options struct {
 	AgentTTL time.Duration
 	// AgentGap is the least time between two new requests that wait for the person, from one client (0: AgentGapDefault, below 0: no limit).
 	AgentGap time.Duration
+	// Windows serves the unlock windows of environments (window.go); nil: the page offers none.
+	Windows WindowService
 }
 
 // CLIInstaller is internal/cliinstall as the window needs it.
@@ -109,13 +111,14 @@ type App struct {
 	strength    sync.Mutex // one password estimate at a time (newvault.go)
 	newRoot     string     // the project folder chosen for a new vault, and the file its description names
 	newDefault  string
-	newNoProj   bool         // a vault without a project was chosen for the new vault
-	newPath     string       // the place the person chose for a new vault (newvault.go)
-	kit         *recoveryKit // the password of the vault just made, until its recovery kit is saved or dropped
-	changeWrong int          // wrong current passwords in a row in the change-password dialog (changepw.go)
-	changing    sync.Mutex   // one password change at a time
-	agent       *agentHub    // the agent API (agent.go); nil when it is off
-	ops         sync.Mutex   // one operation on the core at a time: the window's own and the agents'
+	newNoProj   bool                  // a vault without a project was chosen for the new vault
+	newPath     string                // the place the person chose for a new vault (newvault.go)
+	kit         *recoveryKit          // the password of the vault just made, until its recovery kit is saved or dropped
+	changeWrong int                   // wrong current passwords in a row in the change-password dialog (changepw.go)
+	changing    sync.Mutex            // one password change at a time
+	agent       *agentHub             // the agent API (agent.go); nil when it is off
+	wins        map[string]*ownWindow // the unlock windows this application serves, by environment (window.go)
+	ops         sync.Mutex            // one operation on the core at a time: the window's own and the agents'
 
 	unlocking  sync.Mutex // one unlock at a time
 	confirming sync.Mutex // never two Touch ID dialogs at once
@@ -246,7 +249,7 @@ func (a *App) tick() {
 	if a.shouldLock() {
 		a.lock()
 	}
-	if a.expired() {
+	if a.expired() && a.windowsOwned() == 0 { // the program stays while it serves an unlock window
 		a.say("exited (idle)")
 		a.quit()
 	}
@@ -332,6 +335,7 @@ func (a *App) Refresh() Response {
 
 func (a *App) quit() {
 	a.agentStop()
+	a.closeWindows()
 	if a.o.Quit != nil {
 		a.o.Quit()
 	}
@@ -402,7 +406,7 @@ func (a *App) status() map[string]any {
 		left = 0
 	}
 	return map[string]any{"locked": a.core == nil, "mode": a.mode, keyTouchID: a.cur.Confirm != nil, "binding": a.cur.Binding, "unlock_state": a.unlockState,
-		"focus": focus, "keyfile": a.cur.Unlocker != nil && a.cur.Unlocker.HasKeyFile(), "touch_left": left, "vaults": a.o.Vaults != nil, "vault": a.vault, "can_change_password": a.canChangePassword(), "agent": a.agent != nil}
+		"focus": focus, "keyfile": a.cur.Unlocker != nil && a.cur.Unlocker.HasKeyFile(), "touch_left": left, "vaults": a.o.Vaults != nil, "vault": a.vault, "can_change_password": a.canChangePassword(), "agent": a.agent != nil, "windows": a.o.Windows != nil}
 }
 
 // Status is the lock state and the mode.

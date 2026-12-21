@@ -548,6 +548,7 @@ input[type="checkbox"] { width:16px; height:16px; margin:0; flex:none; accent-co
 .mtable td:has(.ksub), .mtable td.mk:has(.ksub) { padding-top:8px; padding-bottom:8px; } .mtable td.mk .kcell:has(+ .ksub) { min-height:0; }
 .mtable .ksub { margin-top:2px; font-size:12px; line-height:1.3; color:var(--ib-dim); white-space:normal; overflow-wrap:anywhere; }
 .mtoggle { width:auto; margin-top:4px; }
+.wintime{margin:10px 0}.wintime .row{display:flex;gap:8px}.wintime .row input{flex:1;min-width:0}.wintime .row select{width:auto}.dlgbox .note.warn{display:flex;gap:8px;align-items:flex-start}.dlgbox .note.warn .i{flex:none;margin-top:2px}.winlist{margin-top:24px;border-top:1px solid var(--ib-line);padding-top:16px}.winlist h3{margin:0 0 8px}.winlist table.rows td.d,.winlist table.rows th.d{white-space:normal}.winpresets{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
 </style>
 </head>
 <body>
@@ -622,6 +623,7 @@ input[type="checkbox"] { width:16px; height:16px; margin:0; flex:none; accent-co
       <button type="button" class="ibtn hidden" id="updbtn" data-i18n-tip="upd.tip"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></button>
       <button type="button" class="ibtn hidden" id="descbtn" data-i18n-tip="m.desc.choose"><svg class="i" aria-hidden="true"><use href="#i-edit"/></svg></button>
       <button type="button" class="ibtn hidden" id="clibtn" data-i18n-tip="cli.tip"><svg class="i" aria-hidden="true"><use href="#i-terminal"/></svg></button>
+      <button type="button" class="ibtn hidden" id="winbtn" data-i18n-tip="win.tip"><svg class="i" aria-hidden="true"><use href="#i-unlock"/></svg></button>
       <button type="button" class="ibtn hidden" id="agentbtn" data-i18n-tip="agent.tip"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg></button>
       <button type="button" class="ibtn hidden" id="pwbtn" data-i18n-tip="cp.tip"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg></button>
       <button type="button" class="ibtn hidden" id="lockbtn" data-i18n-tip="lock"><svg class="i" aria-hidden="true"><use href="#i-lock"/></svg></button>
@@ -1283,7 +1285,7 @@ async function loadStatus() {
 }
 function renderChrome() {
   const lk = status.locked;
-  $("seg").classList.toggle("hidden", lk); $("lockbtn").classList.toggle("hidden", lk); if (lk) $("descbtn").classList.add("hidden"); $("pwbtn").classList.toggle("hidden", lk || !status.can_change_password); $("clibtn").classList.toggle("hidden", lk); $("agentbtn").classList.toggle("hidden", lk || !status.agent); $("refreshbtn").classList.toggle("hidden", lk);
+  $("seg").classList.toggle("hidden", lk); $("lockbtn").classList.toggle("hidden", lk); if (lk) $("descbtn").classList.add("hidden"); $("pwbtn").classList.toggle("hidden", lk || !status.can_change_password); $("clibtn").classList.toggle("hidden", lk); $("winbtn").classList.toggle("hidden", lk || !status.windows); $("agentbtn").classList.toggle("hidden", lk || !status.agent); $("refreshbtn").classList.toggle("hidden", lk);
   if (lk) $("disknote").classList.add("hidden");
   $("seg-view").setAttribute("aria-pressed", String(status.mode !== "edit")); $("seg-edit").setAttribute("aria-pressed", String(status.mode === "edit"));
   $("locked").classList.toggle("hidden", !lk); $("main").classList.toggle("hidden", lk); $("side").classList.toggle("hidden", lk);
@@ -1796,6 +1798,85 @@ async function openAgentPanel() {
   draw();
 }
 $("agentbtn").addEventListener("click", () => openAgentPanel());
+// ---------------------------------------------------------------- the unlock window: the same window as "icevault unlock --env E --for 5h", served by this application
+// The person picks an environment and a time; the commands of that environment then run without a prompt until the time is over. The list also shows the windows of
+// the command line (they can be closed here, never extended). Windows served here end when the application ends; they go on when it locks.
+const WIN_PRESETS = [1, 3, 5, 12];   // hours; they fill the time field, which takes any number of minutes or hours from 1 minute to 12 hours
+const WIN_MAX_MIN = 12 * 60;
+async function openWindowPanel() {
+  panel.open(t("win.title")); const box = panel.box;
+  box.append(el("div", "note", t("win.intro")));
+  const warn = el("div", "note warn"); warn.append(icon("warn"), document.createTextNode(t("win.warn"))); box.append(warn);
+  const envs = (nav && nav.envs ? nav.envs.map((e) => e.name) : envNames()), err = el("div", "err"), listBox = el("div", ""), actions = el("div", "actions"); listBox.className = "winlist"; err.setAttribute("role", "alert");
+  const showErr = (text) => { err.textContent = ""; if (text) err.append(icon("alert"), document.createTextNode(text)); };
+  const selLab = el("label", "", t("win.env")); selLab.htmlFor = "win-env"; const sel = el("select", "input"); sel.id = "win-env";
+  // a time: a whole number and a unit (minutes or hours); its error sits beside it
+  function timeField(key, id, num, unit) {
+    const wrap = el("div", "wintime"), lab = el("label", "", t(key)); lab.htmlFor = id + "-n";
+    const n = el("input", "input"); n.type = "number"; n.id = id + "-n"; n.min = "1"; n.step = "1"; n.value = String(num); n.inputMode = "numeric";
+    const u = el("select", "input"); u.id = id + "-u"; u.setAttribute("aria-label", t(key));
+    [["m", t("win.unit.min")], ["h", t("win.unit.h")]].forEach(([v, txt]) => { const o = el("option", "", txt); o.value = v; if (v === unit) o.selected = true; u.append(o); });
+    const fe = el("div", "err"); fe.id = id + "-err"; n.setAttribute("aria-describedby", fe.id); u.setAttribute("aria-describedby", fe.id);
+    const row = el("div", "row"); row.append(n, u);
+    wrap.append(lab, row, fe);
+    const minutes = () => { const s = n.value.trim(); if (!/^[0-9]+$/.test(s)) return NaN; return Number(s) * (u.value === "h" ? 60 : 1); };
+    const fail = (text) => { fe.textContent = ""; if (text) fe.append(icon("alert"), document.createTextNode(text)); [n, u].forEach((x) => { if (text) x.setAttribute("aria-invalid", "true"); else x.removeAttribute("aria-invalid"); }); };
+    return { wrap, n, u, minutes, fail };
+  }
+  const forF = timeField("win.for", "win-for", 1, "h"), idleF = timeField("win.idle_label", "win-idle", 30, "m");
+  let idleTouched = false;
+  function check(focus) {
+    let ok = true, bad = null;
+    const one = (f, over) => {
+      const m = f.minutes(); let text = "";
+      if (Number.isNaN(m)) text = t("win.err.number"); else if (m < 1) text = t("win.err.min"); else if (m > WIN_MAX_MIN) text = t("win.err.max"); else if (over && over() ) text = t("win.err.idle_over");
+      f.fail(text); if (text) { ok = false; bad = bad || f.n; }
+    };
+    one(forF);
+    one(idleF, () => { const a = forF.minutes(), b = idleF.minutes(); return !Number.isNaN(a) && !Number.isNaN(b) && b > a; });
+    if (!ok && focus && bad) bad.focus();
+    return ok;
+  }
+  const presetsLab = el("label", "", t("win.presets")); presetsLab.id = "win-presets-lab";
+  const presets = el("div", "winpresets"); presets.setAttribute("role", "group"); presets.setAttribute("aria-labelledby", presetsLab.id);
+  WIN_PRESETS.forEach((h) => { const b = btn(t("win.hours", { n: h }), "", () => { forF.n.value = String(h); forF.u.value = "h"; if (!idleTouched) { idleF.n.value = "30"; idleF.u.value = "m"; } check(); }); presets.append(b); });
+  const go = btn(t("win.open"), "unlock", null, "primary lg"), close = btn(t("nv.done"), "", () => panel.close(), "lg");
+  actions.append(go, close);
+  let forbidden = [];
+  function fillEnvs() {
+    const keep = sel.value; sel.textContent = "";
+    envs.forEach((e) => { const o = el("option", "", forbidden.includes(e) ? t("win.forbidden_env", { name: e }) : e); o.value = e; o.disabled = forbidden.includes(e); sel.append(o); });
+    const free = envs.filter((e) => !forbidden.includes(e)); if (keep && free.includes(keep)) sel.value = keep; else if (free.length) sel.value = free[0];
+    go.disabled = !free.length;
+  }
+  function renderList(rows) {
+    listBox.textContent = ""; listBox.append(el("h3", "", t("win.list")));
+    if (!rows.length) { listBox.append(el("div", "dim", t("win.none"))); return; }
+    const tbl = el("table", "rows"); const cg = el("colgroup"); ["auto", "72px", "128px", "132px"].forEach((w) => { const c = el("col"); c.style.width = w; cg.append(c); }); tbl.append(cg);
+    const head = el("tr"); [["win.col.env", ""], ["win.col.ends", "d"], ["win.col.idle", "d"], ["", "a"]].forEach(([k, c]) => { const th = el("th", "h " + c, k ? t(k) : ""); th.scope = "col"; if (!k) th.setAttribute("aria-label", t("col.actions")); head.append(th); });
+    const thead = el("thead"); thead.append(head); tbl.append(thead);
+    rows.forEach((r) => {
+      const tr = el("tr", "r"), when = (ts) => new Date(ts).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+      tr.append(el("td", "", r.env + (r.own ? "" : " · " + t("win.cli"))), el("td", "d", when(r.ends)), el("td", "d", r.busy ? t("win.held") : when(r.idle_at)));
+      const td = el("td", "a"), x = btn(t("win.close"), "", null, ""); td.append(x); tr.append(td);
+      x.addEventListener("click", async () => { const done = busy(x, t("win.closing")); const res = await api("/api/window-close", { env: r.env }); done(); if (res.status === 200) apply(res.data); else showErr(srv(res.data)); });
+      tbl.append(tr);
+    });
+    listBox.append(tbl);
+  }
+  function apply(d) { forbidden = d.forbidden || forbidden; fillEnvs(); renderList(d.windows || []); }
+  [forF, idleF].forEach((f) => { f.n.addEventListener("input", () => { if (f === idleF) idleTouched = true; check(); }); f.u.addEventListener("change", () => { if (f === idleF) idleTouched = true; check(); }); });
+  go.addEventListener("click", async () => {
+    showErr(""); if (!check(true)) return;
+    const done = busy(go, t("win.opening")); const r = await api("/api/window-open", { env: sel.value, minutes: forF.minutes(), idle: idleF.minutes() });
+    done(); if (r.status === 200) { apply(r.data); return; } showErr(srv(r.data));
+  });
+  box.append(selLab, sel, presetsLab, presets, forF.wrap, idleF.wrap, el("div", "note", t("win.ends_with_app")), err, listBox, actions);
+  const r = await api("/api/window-status", { envs }); if (r.status === 200) apply(r.data); else showErr(srv(r.data));
+  // the list is refreshed while the panel is open: windows end by themselves
+  const tick = setInterval(async () => { if (!panel.isOpen) { clearInterval(tick); return; } const x = await api("/api/window-status", { envs }); if (x.status === 200) renderList(x.data.windows || []); }, 5000);
+}
+$("winbtn").addEventListener("click", () => openWindowPanel());
 // updates of the application: the program asks GitHub for the latest release, downloads and checks it, and swaps itself only on "Restart and update"
 let upd = null, updTimer = 0;
 function drawUpdChrome() {

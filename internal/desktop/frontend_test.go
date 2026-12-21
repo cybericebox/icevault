@@ -24,7 +24,7 @@ func TestPageEndpointsAreBound(t *testing.T) {
 	lifecycle := map[string]bool{"status": true, "ping": true, "close": true, "lock": true, "mode": true, "unlock": true, "reveal": true, "cli": true, "cli-install": true, "refresh": true,
 		"vaults": true, "vault-select": true, "vault-open": true, "vault-root": true, "vault-forget": true, "project-choose": true,
 		"vault-new-project": true, "vault-new-noproject": true, "vault-no-project": true, "vault-new-place": true, "vault-new-strength": true, "vault-new-generate": true, "vault-new-create": true, "vault-change-info": true, "vault-change": true, "kit-save": true, "kit-discard": true, "kit-held": true,
-		"agent-pending": true, "agent-decide": true, "agent-journal": true, "update": true, "update-check": true, "update-fetch": true, "update-apply": true, "update-auto": true, "update-release": true}
+		"window-status": true, "window-open": true, "window-close": true, "agent-pending": true, "agent-decide": true, "agent-journal": true, "update": true, "update-check": true, "update-fetch": true, "update-apply": true, "update-auto": true, "update-release": true}
 	reads := map[string]bool{"nav": true, "item": true, "compare": true, "references": true, "pull-candidates": true, "shared": true, "visibility": true, "preview-value": true}
 	found := map[string]bool{}
 	for _, m := range regexp.MustCompile(`"/api/([a-z-]+)`).FindAllStringSubmatch(string(src), -1) {
@@ -404,5 +404,41 @@ func TestModelTablesShowResolvedValues(t *testing.T) {
 				t.Errorf("no %s in %s", k, lang)
 			}
 		}
+	}
+}
+
+// The time fields of the unlock window panel: a number and a unit each, the error beside the field (aria-invalid, aria-describedby), the limits of the command line.
+func TestWindowPanelTimeFieldsAreValidatedBesideThemselves(t *testing.T) {
+	src, err := fs.ReadFile(frontend(t), "index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(src)
+	i := strings.Index(page, "const WIN_PRESETS")
+	j := strings.Index(page, `$("winbtn").addEventListener`)
+	if i < 0 || j < i {
+		t.Fatal("the window panel is not in the page")
+	}
+	panel := page[i:j]
+	for _, want := range []string{`"aria-invalid"`, `"aria-describedby"`, "WIN_MAX_MIN = 12 * 60", "win.err.number", "win.err.min", "win.err.max", "win.err.idle_over", "WIN_PRESETS = [1, 3, 5, 12]"} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("the panel lacks %s", want)
+		}
+	}
+	// no bare text: every text of the panel is a message key
+	var m map[string]map[string]string
+	b, _ := fs.ReadFile(frontend(t), "messages.json")
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range regexp.MustCompile(`t\("(win\.[a-z_.]+)"`).FindAllStringSubmatch(panel, -1) {
+		for lang, table := range m {
+			if table[key[1]] == "" {
+				t.Errorf("%s has no %s", lang, key[1])
+			}
+		}
+	}
+	if strings.Contains(panel, "app.ends") {
+		t.Fatal("stale key")
 	}
 }

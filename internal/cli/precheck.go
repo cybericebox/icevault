@@ -138,29 +138,38 @@ func checkUnlock(e *Env, args []string) (string, time.Duration, time.Duration, e
 		return "", 0, 0, &parseErr{msg: fmt.Sprintf("unlock: --idle %q is not a time such as 30m", clipKey(idleS))}
 	}
 	idleD = min(idleD, forD)
-	if _, err := envContext(e, env); err != nil {
+	if err := checkWindowPlace(e, env); err != nil {
 		return "", 0, 0, err
+	}
+	return env, forD, idleD, nil
+}
+
+// checkWindowPlace is what the project description, the vault and the window folder refuse for a window of env: an environment the vault does not
+// know, one the project marks as production, no vault, no folder, a window of that environment open already.
+func checkWindowPlace(e *Env, env string) error {
+	if _, err := envContext(e, env); err != nil {
+		return err
 	}
 	d, err := e.description()
 	if err != nil {
-		return "", 0, 0, err
+		return err
 	}
 	if d.WindowForbidden(env) {
-		return "", 0, 0, fail("no unlock window for '%s': the project marks it as production (unlock-window: forbidden in the project description); it is unlocked for each command", env)
+		return fail("no unlock window for '%s': the project marks it as production (unlock-window: forbidden in the project description); it is unlocked for each command", env)
 	}
 	path, err := vaultPath(e)
 	if err != nil {
-		return "", 0, 0, err
+		return err
 	}
 	if err := requireVault(path); err != nil {
-		return "", 0, 0, err
+		return err
 	}
 	dir := holder.Dir(e.Getenv)
 	if dir == "" {
-		return "", 0, 0, fail("no folder for the unlock window of this user is known (set %s)", holder.DirVar)
+		return fail("no folder for the unlock window of this user is known (set %s)", holder.DirVar)
 	}
 	if in, err := holder.InfoOf(dir, holdID(path), env); err == nil {
-		return "", 0, 0, fail("a window for '%s' is open already (until %s): icevault lock --env %s ends it", env, in.Ends.Local().Format("15:04:05"), env)
+		return fail("a window for '%s' is open already (until %s): icevault lock --env %s ends it", env, in.Ends.Local().Format("15:04:05"), env)
 	}
-	return env, forD, idleD, nil
+	return nil
 }

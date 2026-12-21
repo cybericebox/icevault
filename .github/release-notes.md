@@ -2,7 +2,10 @@ IceVault {{VERSION}}
 
 ## Changes since v0.11.2
 
-<!-- The changes of THIS release only, against the release before it. Fill in before the tag; reset to "Changes since <new tag>" after it. -->
+- **The unlock window from the application.** A new panel in the window (the open-lock button in the header) opens the same timed unlock window as `icevault unlock --env E --for D --idle I`, from the vault the application already holds unlocked: no second Touch ID or password. Choose the environment, the time (presets 1/3/5/12 h or a number of minutes or hours of your own, at most 12 h) and the idle time (30 min by default, never longer than the window). Until it ends, `session run` (also `--read-only`), `set`, `status`, `view` and `settings` of that environment run without a prompt.
+- The panel lists every open window of the vault, those opened from the command line too, with its end and idle end, and closes one (the same as `icevault lock --env E`).
+- The same rules as the command: production names and the environments of `unlock-window: forbidden` are refused before anything opens; one window per environment.
+- A window opened from the application lives as long as the application runs: locking the application does not close it, quitting it does. Windows opened from the command line are not touched.
 
 ## What is here
 

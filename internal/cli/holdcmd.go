@@ -541,16 +541,12 @@ func cmdUnlock(args []string, e *Env) error {
 	key := o.v.Key()
 	o.close()
 	defer key.Wipe()
-	hold := &holdState{env: env, path: path, base: e, key: key}
-	hold.dir = holder.Dir(e.Getenv)
 	var logMu sync.Mutex
-	cfg := holder.Config{Dir: hold.dir, ID: holdID(path), Env: env, Vault: filepath.Base(path), For: forD, Idle: idleD,
-		Handle: hold.handle, Busy: hold.busy,
-		Log: func(s string) {
-			logMu.Lock()
-			defer logMu.Unlock()
-			fmt.Fprintf(e.Err, "%s  %s\n", e.Now().Format("15:04:05"), s)
-		}}
+	cfg := windowConfig(e, path, key, env, forD, idleD, func(s string) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		fmt.Fprintf(e.Err, "%s  %s\n", e.Now().Format("15:04:05"), s)
+	})
 	stop := make(chan struct{})
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
@@ -646,4 +642,12 @@ func cmdLock(args []string, e *Env) error {
 		fmt.Fprintln(e.Out, "no unlock window is open")
 	}
 	return nil
+}
+
+// windowConfig is the window of env of the vault at path, served with key (the caller wipes it after Serve returns).
+func windowConfig(e *Env, path string, key *vault.Key, env string, forD, idleD time.Duration, log func(string)) holder.Config {
+	hold := &holdState{env: env, path: path, base: e, key: key}
+	hold.dir = holder.Dir(e.Getenv)
+	return holder.Config{Dir: hold.dir, ID: holdID(path), Env: env, Vault: filepath.Base(path), For: forD, Idle: idleD,
+		Handle: hold.handle, Busy: hold.busy, Log: log}
 }
