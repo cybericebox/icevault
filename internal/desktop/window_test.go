@@ -267,3 +267,32 @@ func TestWindowEndsByItselfAndLeavesTheList(t *testing.T) {
 	}
 	a.closeWindows()
 }
+
+// A time of the person's own: from one minute to twelve hours, and an idle limit that is never longer than the window.
+func TestWindowTakesAnyTimeFromOneMinuteToTwelveHours(t *testing.T) {
+	w := newFakeWindows()
+	a := windowApp(t, w)
+	for _, minutes := range []int{1, 45, 7 * 60, 12 * 60} {
+		if r := a.WindowOpen("test", minutes, 1); r.Status != 200 {
+			t.Fatalf("%d minutes: %+v", minutes, r)
+		}
+		if w.lastFor != time.Duration(minutes)*time.Minute {
+			t.Fatalf("%d minutes became %s", minutes, w.lastFor)
+		}
+		a.closeWindows()
+		deadline := time.Now().Add(2 * time.Second)
+		for a.windowsOwned() != 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	for _, minutes := range []int{0, -5, 12*60 + 1, 100000} {
+		if got := code(a.WindowOpen("test", minutes, 30)); got != "window_time" {
+			t.Errorf("%d minutes: %q", minutes, got)
+		}
+	}
+	// an idle limit longer than the window is cut to it, as the command line does
+	if r := a.WindowOpen("test", 20, 30); r.Status != 200 || w.lastIdle != 20*time.Minute {
+		t.Fatalf("idle %s: %+v", w.lastIdle, r)
+	}
+	a.closeWindows()
+}

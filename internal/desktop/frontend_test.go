@@ -406,3 +406,39 @@ func TestModelTablesShowResolvedValues(t *testing.T) {
 		}
 	}
 }
+
+// The time fields of the unlock window panel: a number and a unit each, the error beside the field (aria-invalid, aria-describedby), the limits of the command line.
+func TestWindowPanelTimeFieldsAreValidatedBesideThemselves(t *testing.T) {
+	src, err := fs.ReadFile(frontend(t), "index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(src)
+	i := strings.Index(page, "const WIN_PRESETS")
+	j := strings.Index(page, `$("winbtn").addEventListener`)
+	if i < 0 || j < i {
+		t.Fatal("the window panel is not in the page")
+	}
+	panel := page[i:j]
+	for _, want := range []string{`"aria-invalid"`, `"aria-describedby"`, "WIN_MAX_MIN = 12 * 60", "win.err.number", "win.err.min", "win.err.max", "win.err.idle_over", "WIN_PRESETS = [1, 3, 5, 12]"} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("the panel lacks %s", want)
+		}
+	}
+	// no bare text: every text of the panel is a message key
+	var m map[string]map[string]string
+	b, _ := fs.ReadFile(frontend(t), "messages.json")
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range regexp.MustCompile(`t\("(win\.[a-z_.]+)"`).FindAllStringSubmatch(panel, -1) {
+		for lang, table := range m {
+			if table[key[1]] == "" {
+				t.Errorf("%s has no %s", lang, key[1])
+			}
+		}
+	}
+	if strings.Contains(panel, "app.ends") {
+		t.Fatal("stale key")
+	}
+}
